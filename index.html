@@ -35,10 +35,10 @@ svg{width:100%;height:auto}
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.3 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.4 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
-<a href="#dealer">Degussa</a>
+<a href="#dealer">Händlerpreise</a>
 <a href="#history">Historie</a>
 <a href="#exchange">Goldtausch</a>
 <a href="#profit">Gewinn</a>
@@ -58,7 +58,7 @@ svg{width:100%;height:auto}
 </section>
 
 <section id="dealer">
-<h2>Degussa – Händlerpreise</h2>
+<h2>Händlerpreise</h2>
 <p class="muted">Gesamtpreis je Barren in EUR. Ankauf = du verkaufst. Verkauf = du kaufst.</p>
 <label>Datum des Kursblatts</label>
 <input id="priceDate" type="date">
@@ -73,7 +73,7 @@ svg{width:100%;height:auto}
 </section>
 
 <section id="history">
-<h2>Degussa-Preishistorie</h2>
+<h2>Händlerpreishistorie</h2>
 <p>Ankaufspreis eines 100-g-Goldbarrens</p>
 <label>Zeitraum</label>
 <select id="period" onchange="drawHistory()">
@@ -84,6 +84,9 @@ svg{width:100%;height:auto}
 <option value="730">2 Jahre</option>
 <option value="0" selected>Gesamter Zeitraum</option>
 </select>
+<div class="grid"><div class="metric">Letzter historischer Ankauf (100 g)<strong id="latestHistory">–</strong><small id="latestDate"></small></div></div>
+<p><button onclick="$('csvFile').click()">Preishistorie aktualisieren</button></p>
+<p class="muted" id="importInfo">Noch kein Dateiimport in dieser Version.</p>
 <div id="chart"></div>
 <p id="historyInfo" class="muted"></p>
 </section>
@@ -116,15 +119,15 @@ svg{width:100%;height:auto}
 
 <section id="backup">
 <h2>Datensicherung</h2>
-<p>Die Daten bleiben im lokalen Browserspeicher dieses Geräts.</p>
+<p>Die Daten bleiben im lokalen Browserspeicher dieses Geräts. Wähle die vom Kurzbefehl aktualisierte CSV-Datei aus dem Ordner Gold-Dashboard aus. Safari kann sie nicht selbstständig öffnen. Lokale Änderungen werden nicht an GitHub übertragen.</p>
 <button onclick="exportData()">Datensicherung exportieren</button>
 <label>Datensicherung wiederherstellen (JSON)</label>
 <input id="backupFile" type="file" accept=".json">
 <button onclick="importData()">Wiederherstellen</button>
 <hr>
-<label>Historische Degussa-Preise importieren (CSV)</label>
+<label>Historische Händlerpreise importieren (CSV)</label>
 <p class="muted">Format: Datum;Ankaufspreis je Gramm für 100-g-Barren. Datum im Format JJJJ-MM-TT oder TT.MM.JJJJ.</p>
-<input id="csvFile" type="file" accept=".csv,text/csv">
+<input id="csvFile" type="file" accept=".csv,text/csv" onchange="importCSV()">
 <button onclick="importCSV()">CSV importieren</button>
 <button class="secondary" onclick="exportCSV()">Historie als CSV exportieren</button>
 </section>
@@ -197,11 +200,24 @@ function savePrices(){
  if(!Object.values(prices).some(p=>positive(p.a)||positive(p.v)))return alert('Bitte mindestens einen Preis eingeben.');
  data.prices=prices;
  data.priceDate=d;
- if(positive(prices['100 g'].a))data.history[d]=prices['100 g'].a;
+ if(positive(prices['100 g'].a)){
+ const n=prices['100 g'].a, old=data.history[d];
+ if(old===undefined || old===n || confirm('Historischen Preis für '+d+' korrigieren? '+eur(old)+' → '+eur(n))) {
+ if(old!==undefined && old!==n) logCorrection(d,old,n,'manuell');
+ data.history[d]=n;
+ }
+ }
  persist();render();
 }
 
+function logCorrection(date,old,value,source){
+ (data.corrections??=[]).push({date,old,value,source,recordedAt:new Date().toISOString()});
+}
 function drawHistory(){
+ const latest=Object.entries(data.history).filter(([d,v])=>validDate(d)&&positive(v)).sort((a,b)=>a[0].localeCompare(b[0])).at(-1);
+ $('latestHistory').textContent=latest?eur(latest[1]):'–';
+ $('latestDate').textContent=latest?latest[0]:'';
+ $('importInfo').textContent=data.lastImport?'Letzter Dateiimport: '+new Date(data.lastImport).toLocaleString('de-DE'):'Noch kein Dateiimport in dieser Version.';
  const days=Number($('period').value);
  const cutoff=Date.now()-days*86400000;
  const points=Object.entries(data.history).filter(([d,v])=>validDate(d)&&positive(v)&&(!days||Date.parse(d)>=cutoff)).sort((a,b)=>a[0].localeCompare(b[0]));
@@ -212,11 +228,13 @@ function drawHistory(){
  }
  const values=points.map(p=>p[1]);
  const low=Math.min(...values),high=Math.max(...values);
- const range=high-low||1;
+ const floor=low===high?low*0.99:low, ceil=low===high?high*1.01:high;
+ const range=ceil-floor;
  const start=Date.parse(points[0][0]);
  const duration=Date.parse(points.at(-1)[0])-start||1;
- const coords=points.map(([d,v])=>[30+540*(Date.parse(d)-start)/duration,20+140*(high-v)/range]);
- $('chart').innerHTML=`<svg viewBox="0 0 600 180" role="img" aria-label="Historische Goldpreisentwicklung"><line x1="30" y1="160" x2="570" y2="160" stroke="#ccc"/><polyline points="${coords.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#98752d" stroke-width="3"/>${coords.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="2" fill="#98752d"/>`).join('')}</svg>`;
+ const coords=points.map(([d,v])=>[85+490*(Date.parse(d)-start)/duration,20+140*(ceil-v)/range]);
+ const ticks=Array.from({length:5},(_,i)=>{const y=20+35*i;return `<line x1="85" y1="${y}" x2="575" y2="${y}" stroke="#ddd"/><text x="78" y="${y+4}" text-anchor="end" font-size="13">${Math.round(ceil-range*i/4).toLocaleString('de-DE')}</text>`}).join('');
+ $('chart').innerHTML=`<svg viewBox="0 0 600 205" role="img" aria-label="Historische Goldpreisentwicklung in Euro pro 100 Gramm"><text x="5" y="12" font-size="12">EUR / 100 g</text>${ticks}<polyline points="${coords.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#98752d" stroke-width="3"/>${coords.map(p=>`<circle cx="${p[0]}" cy="${p[1]}" r="2" fill="#98752d"/>`).join('')}<text x="85" y="185" font-size="13">${points[0][0]}</text>${points.length>1?`<text x="575" y="185" text-anchor="end" font-size="13">${points.at(-1)[0]}</text>`:''}</svg>`;
  const change=(values.at(-1)/values[0]-1)*100;
  $('historyInfo').textContent=points[0][0]+' bis '+points.at(-1)[0]+' | '+points.length+' Kurse | Tief: '+eur(low)+' | Hoch: '+eur(high)+' | Veränderung: '+change.toFixed(2)+' %';
 }
@@ -275,38 +293,56 @@ async function importData(){
  clean.history[d]=v;
  }
  if(!confirm('Vorhandene lokale Daten durch die Sicherung ersetzen?'))return;
+ clean.corrections=Array.isArray(data.corrections)?data.corrections.slice():[];
+ for(const [d,old] of Object.entries(data.history)){
+ if(clean.history[d]!==old){clean.corrections.push({date:d,old,value:clean.history[d]??null,source:'Sicherungswiederherstellung',recordedAt:new Date().toISOString()});}
+ }
  data=clean;persist();render();
  }catch(e){alert('Ungültige Sicherungsdatei. Keine Daten übernommen.')}
 }
 
-async function importCSV(){
- const f=$('csvFile').files[0];
- if(!f)return alert('Bitte eine CSV-Datei auswählen.');
- try{
- const rows=(await f.text()).replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+function parseCSV(text){
+ const rows=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+ const split=row=>row.split(';').map(s=>s.trim().replace(/^"|"$/g,''));
+ if(split(rows.shift()).join(';')!=='Datum;Ankaufspreis_EUR_je_Gramm')throw Error('Falsche Kopfzeile');
  const imported={};
  for(let i=0;i<rows.length;i++){
  if(!rows[i].trim())continue;
- const cols=rows[i].split(';').map(s=>s.trim().replace(/^"|"$/g,''));
- if(i===0&&/^datum$/i.test(cols[0]))continue;
+ const cols=split(rows[i]);
+ if(cols.length!==2)throw Error('Zeile '+(i+2));
  let [d,p]=cols;
  if(/^\d{2}\.\d{2}\.\d{4}$/.test(d))d=d.split('.').reverse().join('-');
- if(typeof p!=='string')throw Error('Zeile '+(i+1));
- const n=Number(p.includes(',')?p.replace(/\./g,'').replace(',','.'):p);
- if(!validDate(d)||d>today()||!positive(n))throw Error('Zeile '+(i+1));
- imported[d]=Math.round(n*10000)/100;
+ if(!/^\d+(?:[,.]\d{1,4})?$/.test(p))throw Error('Ungültiger Preis in Zeile '+(i+2));
+ const n=Math.round(Number(p.replace(',','.'))*10000)/100;
+ if(!validDate(d)||d>today()||!positive(n)||Object.hasOwn(imported,d))throw Error('Ungültiges oder doppeltes Datum / Preis in Zeile '+(i+2));
+ imported[d]=n;
  }
- const count=Object.keys(imported).length;
- if(!count)return alert('Keine gültigen Daten gefunden.');
- if(!confirm(count+' Tagespreise importieren? Bestehende Preise gleicher Tage werden ersetzt.'))return;
- Object.assign(data.history,imported);
+ if(!Object.keys(imported).length)throw Error('Keine Kurse');
+ return imported;
+}
+async function importCSV(){
+ const f=$('csvFile').files[0];
+ if(!f)return alert('Bitte eine Datei auswählen.');
+ try{
+ const imported=parseCSV(await f.text());
+ let added=0, same=0, corrected=0, skipped=0;
+ for(const [d,n] of Object.entries(imported)){
+ const old=data.history[d];
+ if(old===undefined){data.history[d]=n;added++;}
+ else if(old===n)same++;
+ else if(confirm('Abweichender Tagespreis '+d+': '+eur(old)+' → '+eur(n)+'. Korrektur übernehmen?')){logCorrection(d,old,n,'CSV');data.history[d]=n;corrected++;}
+ else skipped++;
+ }
+ data.lastImport=new Date().toISOString();
  persist();render();
+ alert('Datei verarbeitet: '+added+' neu, '+same+' unverändert, '+corrected+' korrigiert, '+skipped+' abgelehnt.');
  }catch(e){alert('CSV konnte nicht importiert werden: '+e.message)}
+ finally{$('csvFile').value='';}
 }
 
 function exportCSV(){
  const rows=Object.entries(data.history).sort((a,b)=>a[0].localeCompare(b[0])).map(([d,v])=>d+';'+(v/100).toFixed(4).replace('.',','));
- download('Datum;Ankaufspreis_EUR_je_Gramm\n'+rows.join('\n'),'degussa-historie.csv','text/csv;charset=utf-8');
+ download('Datum;Ankaufspreis_EUR_je_Gramm\n'+rows.join('\n'),'goldpreishistorie.csv','text/csv;charset=utf-8');
 }
 
 
