@@ -1,4 +1,3 @@
-```
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -36,7 +35,7 @@ svg{width:100%;height:auto}
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.6 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.7 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
 <a href="#spotHistory">Spotpreishistorie</a>
@@ -198,7 +197,7 @@ function renderSpot(){
  $('oz').textContent=x?eur(x.value):'–';
  $('gram').textContent=x?eur(x.value/31.1034768):'–';
  $('spotInput').value=x?.value??'';
- $('spotDate').textContent=x?(x.source==='api'?'GOLD.DE | Quellenzeitstempel: ':'Manuelle Eingabe: ')+(x.date?formatStamp(x.date):'unbekannt')+(x.date&&Date.now()-Date.parse(x.date)>86400000?' | Älter als 24 Stunden':''):'Noch keine Kursdaten vorhanden.';
+ $('spotDate').textContent=x?(x.source==='api'?'GOLD.DE | Quellenzeitstempel: ':'Manuelle Eingabe: ')+(x.date?formatStamp(x.date):'unbekannt')+(x.date&&Date.now()-Date.parse(x.date)>86400000?' | Älter als 24 Stunden':'')+(x.source==='api'&&x.captured?' | Abgerufen: '+formatStamp(x.captured):''):'Noch keine Kursdaten vorhanden.';
 }
 function storeSpot(x){spotCache=x;try{localStorage.setItem(spotKey,JSON.stringify(x));return true;}catch(e){return false;}}
 function saveSpot(){
@@ -209,10 +208,11 @@ async function refreshSpot(){
  const b=$('refreshSpot');if(b.disabled)return;b.disabled=true;$('spotStatus').textContent='Goldpreis wird abgerufen …';
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
  try{
- const r=await fetch('https://api.edelmetalle.de/public.json',{signal:controller.signal,cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);
+ const r=await fetch('https://raw.githubusercontent.com/berlin-gold-rechner/-gold-dashboard-app/main/spotpreis.json',{signal:controller.signal,cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);
  const x=await r.json();if(!positive(x.gold_eur)||!Number.isSafeInteger(x.timestamp)||x.timestamp<=0||x.timestamp*1000>Date.now()+60000)throw Error('Ungültige Kursdaten');
+ if(x.source!=='GOLD.DE'||typeof x.captured_at!=='string'||!Number.isFinite(Date.parse(x.captured_at))||Date.parse(x.captured_at)>Date.now()+300000||Date.parse(x.captured_at)<x.timestamp*1000-300000)throw Error('Ungültiger Abrufzeitpunkt');
  const date=new Date(x.timestamp*1000).toISOString();if(spotCache?.source==='api'&&Date.parse(date)<Date.parse(spotCache.date))throw Error('Älterer Quellenzeitstempel');
- const ok=storeSpot({value:x.gold_eur,date,source:'api'});renderSpot();$('spotStatus').textContent=ok?'Kurs abgerufen; Quellenzeitstempel beachten.':'Kurs abgerufen, lokale Speicherung fehlgeschlagen.';
+ const ok=storeSpot({value:x.gold_eur,date,source:'api',captured:x.captured_at});renderSpot();$('spotStatus').textContent=ok?'Kurs abgerufen; Quellenzeitstempel beachten.':'Kurs abgerufen, lokale Speicherung fehlgeschlagen.';
  }catch(e){$('spotStatus').textContent='Automatischer Abruf fehlgeschlagen. Letzter verfügbarer Wert bleibt erhalten; manuelle Eingabe möglich.';}
  finally{clearTimeout(timer);b.disabled=false;}
 }
@@ -429,5 +429,3 @@ refreshSpot();
 </script>
 </body>
 </html>
-
-```
