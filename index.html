@@ -35,7 +35,7 @@ svg{width:100%;height:auto}
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.7 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.8 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
 <a href="#spotHistory">Spotpreishistorie</a>
@@ -63,10 +63,12 @@ svg{width:100%;height:auto}
 
 <section id="spotHistory">
 <h2>Spotpreishistorie</h2><p class="muted">Goldpreis in EUR je Feinunze – unabhängig von Händlerpreisen.</p>
-<label for="spotPeriod">Zeitraum</label><select id="spotPeriod" onchange="drawSpotHistory()"><option value="1">1 Monat</option><option value="3">3 Monate</option><option value="6">6 Monate</option><option value="12" selected>1 Jahr</option><option value="36">3 Jahre</option><option value="60">5 Jahre</option><option value="120">10 Jahre</option></select>
-<div id="spotChart"></div><p class="muted" id="spotHistoryInfo">Historische Rohdaten noch nicht freigegeben.</p>
-<p><a href="https://www.gold.de/kurse/goldpreis/entwicklung/" target="_blank" rel="noopener">Historische Goldpreise bei GOLD.DE ansehen</a></p>
-<small>© GOLD.DE. Historische Rohdaten werden erst nach Klärung der Nutzungsfreigabe eingebunden.</small>
+<label for="spotPeriod">Zeitraum</label><select id="spotPeriod" onchange="drawSpotHistory()"><option value="1">1 Monat</option><option value="3">3 Monate</option><option value="6">6 Monate</option><option value="12" selected>1 Jahr</option><option value="36">3 Jahre</option><option value="60">5 Jahre</option><option value="120">10 Jahre</option><option value="240">20 Jahre</option><option value="360">30 Jahre</option><option value="600">50 Jahre</option><option value="0">Gesamte Historie</option></select>
+<button onclick="$('spotHistoryFile').click()">Spotpreishistorie importieren</button>
+<input id="spotHistoryFile" type="file" accept=".csv,text/csv" hidden onchange="importSpotHistory()">
+<p class="muted" id="spotImportStatus" role="status"></p>
+<div id="spotChart"></div><p class="muted" id="spotHistoryInfo"></p>
+<small>Quellen: Deutsche Bundesbank / Frankfurter Wertpapierbörse (bis 1998, DM-Kilogrammnotierungen in EUR je Feinunze umgerechnet); Crystal Ball Markets (ab 1999). Unterschiedliche Kursfeststellungsmethoden; keine künstlich ergänzten Tageskurse. Zeitraum endet am letzten importierten Kurs. Spotpreishistorie separat lokal gespeichert; Original-CSV als Sicherung behalten.</small>
 </section>
 <section id="dealer">
 <h2>Händlerpreise</h2>
@@ -216,9 +218,35 @@ async function refreshSpot(){
  }catch(e){$('spotStatus').textContent='Automatischer Abruf fehlgeschlagen. Letzter verfügbarer Wert bleibt erhalten; manuelle Eingabe möglich.';}
  finally{clearTimeout(timer);b.disabled=false;}
 }
+const spotHistoryKey='gold-dashboard-spot-history-v08';
+let spotHistory=[];
+function parseSpotHistory(raw){
+ const lines=raw.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+ if(lines.shift()!=='Datum;Spotpreis_EUR_je_Feinunze;Quelle')throw Error('Falsche Kopfzeile');
+ const seen=new Set(), out=[];
+ for(const line of lines){if(!line.trim())continue;const cols=line.split(';');const [d,p,s]=cols;
+ if(cols.length!==3||!validDate(d)||d>today()||seen.has(d)||!/^\d+(?:[,.]\d{1,4})?$/.test(p)||!s.trim())throw Error('Ungültiger oder doppelter Kurs: '+d);
+ const v=Number(p.replace(',','.'));if(!positive(v))throw Error('Ungültiger Preis: '+d);seen.add(d);out.push([d,v,s]);}
+ if(!out.length)throw Error('Keine Kurse');return out.sort((a,b)=>a[0].localeCompare(b[0]));
+}
+try{const raw=localStorage.getItem(spotHistoryKey);if(raw)spotHistory=parseSpotHistory(raw);}catch(e){$('spotImportStatus').textContent='Lokale Spotpreishistorie konnte nicht gelesen werden.';}
+async function importSpotHistory(){
+ const f=$('spotHistoryFile').files[0];if(!f)return;
+ try{const raw=await f.text(),next=parseSpotHistory(raw);const map=new Map(next.map(p=>[p[0],p]));const changed=spotHistory.filter(p=>!map.has(p[0])||map.get(p[0])[1]!==p[1]||map.get(p[0])[2]!==p[2]).length;
+ if(changed&&!confirm(changed+' bestehende Spotkurse würden geändert oder entfernt. Fortfahren?'))return;
+ localStorage.setItem(spotHistoryKey,raw);spotHistory=next;drawSpotHistory();$('spotImportStatus').textContent=next.length.toLocaleString('de-DE')+' Spotkurse lokal gespeichert. Händlerhistorie unverändert.';
+ }catch(e){$('spotImportStatus').textContent='Import fehlgeschlagen: '+e.message;}finally{$('spotHistoryFile').value='';}
+}
 function drawSpotHistory(){
- const m=Number($('spotPeriod').value);$('spotChart').textContent='';
- $('spotHistoryInfo').textContent='Ausgewählter Zeitraum: '+(m>=12?m/12+' Jahr(e)':m+' Monat(e)')+'. Historische Rohdaten noch nicht freigegeben; keine berechnete Wertentwicklung.';
+ const m=Number($('spotPeriod').value),chart=$('spotChart');chart.textContent='';
+ if(!spotHistory.length){$('spotHistoryInfo').textContent='Noch keine Spotpreishistorie importiert.';return;}
+ const end=spotHistory.at(-1)[0], cutoff=new Date(end+'T00:00:00Z');const day=cutoff.getUTCDate();cutoff.setUTCDate(1);cutoff.setUTCMonth(cutoff.getUTCMonth()-m);cutoff.setUTCDate(Math.min(day,new Date(Date.UTC(cutoff.getUTCFullYear(),cutoff.getUTCMonth()+1,0)).getUTCDate()));
+ const points=spotHistory.filter(p=>!m||p[0]>=cutoff.toISOString().slice(0,10));const vals=points.map(p=>p[1]);const lo=Math.min(...vals),hi=Math.max(...vals),min=lo===hi?lo*.99:lo,max=lo===hi?hi*1.01:hi;
+ const start=Date.parse(points[0][0]),duration=Date.parse(end)-start||1;const xy=p=>[85+490*(Date.parse(p[0])-start)/duration,20+140*(max-p[1])/(max-min)];
+ const ticks=Array.from({length:5},(_,i)=>`<line x1="85" y1="${20+35*i}" x2="575" y2="${20+35*i}" stroke="#ddd"/><text x="78" y="${24+35*i}" text-anchor="end" font-size="13">${Math.round(max-(max-min)*i/4).toLocaleString('de-DE')}</text>`).join('');
+ const segments=[];for(const p of points){const last=segments.at(-1);if(!last||last[0][2]!==p[2])segments.push([p]);else last.push(p);}
+ chart.innerHTML=`<svg viewBox="0 0 600 205" role="img" aria-label="Historische Spotpreise in Euro je Feinunze"><text x="5" y="12" font-size="12">EUR / oz</text>${ticks}${segments.map(seg=>`<polyline points="${seg.map(p=>xy(p).join(',')).join(' ')}" fill="none" stroke="${seg[0][2].startsWith('Bundesbank')?'#98752d':'#806020'}" stroke-width="2"/>${seg.length===1?`<circle cx="${xy(seg[0])[0]}" cy="${xy(seg[0])[1]}" r="3" fill="#98752d"/>`:''}`).join('')}<text x="85" y="185" font-size="13">${points[0][0]}</text><text x="575" y="185" text-anchor="end" font-size="13">${end}</text></svg>`;
+ $('spotHistoryInfo').textContent=points.length.toLocaleString('de-DE')+' Kurse | Tief: '+eur(lo)+' | Hoch: '+eur(hi)+' | Veränderung: '+((vals.at(-1)/vals[0]-1)*100).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' % | Letzter historischer Kurs: '+eur(vals.at(-1))+' ('+end+')';
 }
 
 function savePrices(){
