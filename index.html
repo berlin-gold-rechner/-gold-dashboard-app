@@ -35,7 +35,7 @@ svg{width:100%;height:auto}
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.4 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.5 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
 <a href="#dealer">Händlerpreise</a>
@@ -60,6 +60,8 @@ svg{width:100%;height:auto}
 <section id="dealer">
 <h2>Händlerpreise</h2>
 <p class="muted">Gesamtpreis je Barren in EUR. Ankauf = du verkaufst. Verkauf = du kaufst.</p>
+<button onclick="$('currentFile').click()">Händlerpreise aktualisieren</button>
+<input id="currentFile" type="file" accept=".csv,text/csv" hidden onchange="importCurrent()">
 <label>Datum des Kursblatts</label>
 <input id="priceDate" type="date">
 <div class="scroll">
@@ -171,7 +173,7 @@ function render(){
  $('spotInput').value=data.spot??'';
  $('spotDate').textContent=data.spotDate?'Manuelle Eingabe: '+new Date(data.spotDate).toLocaleString('de-DE'):'Noch keine Kursdaten vorhanden.';
  $('priceDate').value=data.priceDate||today();
- $('dealerDate').textContent=data.priceDate?'Kursblatt vom '+data.priceDate+' (manuelle Eingabe)':'Noch keine Händlerpreise gespeichert.';
+ $('dealerDate').textContent=data.priceDate?'Kursblatt vom '+(data.dealerStamp?formatStamp(data.dealerStamp):data.priceDate+' (manuelle Eingabe)')+(data.priceDate<today()?' | Nicht von heute':'')+(data.dealerCaptured?' | Erfasst: '+formatStamp(data.dealerCaptured):''):'Noch keine Händlerpreise gespeichert.';
  sizes.forEach((s,i)=>{
  $('a'+i).value=data.prices[s]?.a??'';
  $('v'+i).value=data.prices[s]?.v??'';
@@ -191,15 +193,20 @@ function savePrices(){
  const d=$('priceDate').value;
  if(!validDate(d)||d>today())return alert('Bitte ein gültiges Kursblattdatum eingeben.');
  const prices={};
+ if(data.priceDate&&d<data.priceDate)return alert('Älteres Kursblatt wird nicht übernommen.');
  for(let i=0;i<sizes.length;i++){
  const a=$('a'+i).value;
  const v=$('v'+i).value;
  if((a!==''&&!positive(Number(a)))||(v!==''&&!positive(Number(v))))return alert('Preise müssen positiv sein.');
+ if(a!==''&&v!==''&&Number(a)>Number(v))return alert('Ankauf darf nicht über Verkauf liegen.');
  prices[sizes[i]]={a:a===''?null:Number(a),v:v===''?null:Number(v)};
  }
  if(!Object.values(prices).some(p=>positive(p.a)||positive(p.v)))return alert('Bitte mindestens einen Preis eingeben.');
+ if(data.priceDate&&!confirm('Gespeicherte Händlerpreise durch manuelle Eingabe ersetzen?'))return;
  data.prices=prices;
  data.priceDate=d;
+ delete data.dealerStamp; delete data.dealerCaptured;
+ $('exchangeResult').textContent='';
  if(positive(prices['100 g'].a)){
  const n=prices['100 g'].a, old=data.history[d];
  if(old===undefined || old===n || confirm('Historischen Preis für '+d+' korrigieren? '+eur(old)+' → '+eur(n))) {
@@ -208,6 +215,41 @@ function savePrices(){
  }
  }
  persist();render();
+}
+
+const currentKeys=['1','5','10','20','1oz','50','100','250','500','1000'];
+const currentArticles=['1BDAMI00.001.0-1','1BDAMI00.005.0-1','1BDAMI00.010.0-1','1BDAMI00.020.0-1','1BDVCA00.031.1-1','1BDAMI00.050.0-1','1BDACA00.100.0-1','1BDACA00.250.0-1','1BDACA00.500.0-1','1BDACA01.000.0-1'];
+function formatStamp(s){return new Date(s).toLocaleString('de-DE',{timeZone:'Europe/Berlin'});}
+function validStamp(s){return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?\+0[12]:00$/.test(s)&&validDate(s.slice(0,10))&&Number.isFinite(Date.parse(s));}
+function parseCurrent(text){
+ const rows=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+ if(rows.shift()!=='Datum;Stueckelung;Artikelnummer;Ankauf_EUR;Verkauf_EUR;Kursblattzeit;Erfasst_am'||rows.length!==10)throw Error('Kopfzeile oder Anzahl der Preispositionen ungültig.');
+ const prices={};let date,stamp,captured;
+ for(const row of rows){
+  const cols=row.split(';');if(cols.length!==7)throw Error('Ungültige CSV-Zeile.');
+  const [d,k,article,a,v,t,c]=cols;const i=currentKeys.indexOf(k);
+  if(i<0||article!==currentArticles[i]||Object.hasOwn(prices,sizes[i]))throw Error('Unbekannter oder doppelter Artikel.');
+  if(!validDate(d)||d>today()||!validStamp(t)||!validStamp(c)||t.slice(0,10)!==d||c.slice(0,10)!==d||Date.parse(t)>Date.parse(c)||Date.parse(c)>Date.now())throw Error('Ungültige Kursblattzeit.');
+  if(date&&(date!==d||stamp!==t||captured!==c))throw Error('Uneinheitliche Kursblattzeiten.');
+  date=d;stamp=t;captured=c;
+  if(!/^\d+(?:[,.]\d{1,2})?$/.test(a)||!/^\d+(?:[,.]\d{1,2})?$/.test(v))throw Error('Ungültiges Preisformat.');
+  const buy=Number(a.replace(',','.')),sell=Number(v.replace(',','.'));
+  if(!positive(buy)||!positive(sell)||buy>sell)throw Error('Unplausible Preise.');
+  prices[sizes[i]]={a:buy,v:sell};
+ }
+ return {prices,date,stamp,captured};
+}
+async function importCurrent(){
+ const f=$('currentFile').files[0];if(!f)return;
+ try{
+  const x=parseCurrent(await f.text());
+  if(data.priceDate&&x.date<data.priceDate||data.dealerStamp&&Date.parse(x.stamp)<Date.parse(data.dealerStamp))throw Error('Älteres Kursblatt.');
+  if(data.priceDate===x.date&&sizes.some(s=>data.prices[s]?.a!==x.prices[s].a||data.prices[s]?.v!==x.prices[s].v)&&(!data.dealerStamp||Date.parse(x.stamp)===Date.parse(data.dealerStamp))&&!confirm('Abweichende Preise für dasselbe Kursblatt übernehmen?'))return;
+  const next={...data,prices:x.prices,priceDate:x.date,dealerStamp:x.stamp,dealerCaptured:x.captured};
+  localStorage.setItem(key,JSON.stringify(next));data=next;
+  $('exchangeResult').textContent='';render();message('10 Händlerpreise lokal gespeichert.');alert('10 Barrengrößen übernommen. Historie unverändert.');
+ }catch(e){alert('Händlerpreise nicht übernommen: '+e.message);}
+ finally{$('currentFile').value='';}
 }
 
 function logCorrection(date,old,value,source){
@@ -294,6 +336,9 @@ async function importData(){
  }
  if(!confirm('Vorhandene lokale Daten durch die Sicherung ersetzen?'))return;
  clean.corrections=Array.isArray(data.corrections)?data.corrections.slice():[];
+  for(const entry of Array.isArray(x.corrections)?x.corrections:[]){if(entry&&validDate(entry.date)&&!clean.corrections.some(e=>JSON.stringify(e)===JSON.stringify(entry)))clean.corrections.push(entry);}
+  if(validStamp(x.dealerStamp)&&validStamp(x.dealerCaptured)&&x.dealerStamp.slice(0,10)===clean.priceDate&&Date.parse(x.dealerStamp)<=Date.parse(x.dealerCaptured)){clean.dealerStamp=x.dealerStamp;clean.dealerCaptured=x.dealerCaptured;}
+  if(typeof x.lastImport==='string'&&Number.isFinite(Date.parse(x.lastImport)))clean.lastImport=x.lastImport;
  for(const [d,old] of Object.entries(data.history)){
  if(clean.history[d]!==old){clean.corrections.push({date:d,old,value:clean.history[d]??null,source:'Sicherungswiederherstellung',recordedAt:new Date().toISOString()});}
  }
