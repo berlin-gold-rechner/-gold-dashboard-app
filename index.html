@@ -1,3 +1,4 @@
+```
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -35,9 +36,10 @@ svg{width:100%;height:auto}
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.5 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.6 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
+<a href="#spotHistory">Spotpreishistorie</a>
 <a href="#dealer">Händlerpreise</a>
 <a href="#history">Historie</a>
 <a href="#exchange">Goldtausch</a>
@@ -53,10 +55,20 @@ svg{width:100%;height:auto}
 </div>
 <label>Spotpreis in EUR je Feinunze</label>
 <input id="spotInput" type="number" min="0" step="0.01">
-<button onclick="saveSpot()">Spotpreis speichern</button>
+<button onclick="refreshSpot()" id="refreshSpot">Goldpreis aktualisieren</button>
+<button class="secondary" onclick="saveSpot()">Manuellen Spotpreis speichern</button>
+<p id="spotStatus" role="status" class="muted"></p>
+<small>Automatische Kursdaten: <a href="https://www.gold.de/" target="_blank" rel="noopener">© GOLD.DE</a> – ohne Gewähr.</small>
 <p class="muted" id="spotDate">Noch keine Kursdaten vorhanden.</p>
 </section>
 
+<section id="spotHistory">
+<h2>Spotpreishistorie</h2><p class="muted">Goldpreis in EUR je Feinunze – unabhängig von Händlerpreisen.</p>
+<label for="spotPeriod">Zeitraum</label><select id="spotPeriod" onchange="drawSpotHistory()"><option value="1">1 Monat</option><option value="3">3 Monate</option><option value="6">6 Monate</option><option value="12" selected>1 Jahr</option><option value="36">3 Jahre</option><option value="60">5 Jahre</option><option value="120">10 Jahre</option></select>
+<div id="spotChart"></div><p class="muted" id="spotHistoryInfo">Historische Rohdaten noch nicht freigegeben.</p>
+<p><a href="https://www.gold.de/kurse/goldpreis/entwicklung/" target="_blank" rel="noopener">Historische Goldpreise bei GOLD.DE ansehen</a></p>
+<small>© GOLD.DE. Historische Rohdaten werden erst nach Klärung der Nutzungsfreigabe eingebunden.</small>
+</section>
 <section id="dealer">
 <h2>Händlerpreise</h2>
 <p class="muted">Gesamtpreis je Barren in EUR. Ankauf = du verkaufst. Verkauf = du kaufst.</p>
@@ -168,10 +180,7 @@ sizes.forEach((s,i)=>{
 });
 
 function render(){
- $('oz').textContent=positive(data.spot)?eur(data.spot):'–';
- $('gram').textContent=positive(data.spot)?eur(data.spot/31.1034768):'–';
- $('spotInput').value=data.spot??'';
- $('spotDate').textContent=data.spotDate?'Manuelle Eingabe: '+new Date(data.spotDate).toLocaleString('de-DE'):'Noch keine Kursdaten vorhanden.';
+ renderSpot();
  $('priceDate').value=data.priceDate||today();
  $('dealerDate').textContent=data.priceDate?'Kursblatt vom '+(data.dealerStamp?formatStamp(data.dealerStamp):data.priceDate+' (manuelle Eingabe)')+(data.priceDate<today()?' | Nicht von heute':'')+(data.dealerCaptured?' | Erfasst: '+formatStamp(data.dealerCaptured):''):'Noch keine Händlerpreise gespeichert.';
  sizes.forEach((s,i)=>{
@@ -181,12 +190,35 @@ function render(){
  drawHistory();
 }
 
+const spotKey='gold-dashboard-spot-v06';
+let spotCache=null;
+try {const x=JSON.parse(localStorage.getItem(spotKey));if(x&&positive(x.value)&&Number.isFinite(Date.parse(x.date))&&['manual','api'].includes(x.source))spotCache=x;}catch(e){}
+function renderSpot(){
+ const x=spotCache||(positive(data.spot)?{value:data.spot,date:data.spotDate,source:'manual'}:null);
+ $('oz').textContent=x?eur(x.value):'–';
+ $('gram').textContent=x?eur(x.value/31.1034768):'–';
+ $('spotInput').value=x?.value??'';
+ $('spotDate').textContent=x?(x.source==='api'?'GOLD.DE | Quellenzeitstempel: ':'Manuelle Eingabe: ')+(x.date?formatStamp(x.date):'unbekannt')+(x.date&&Date.now()-Date.parse(x.date)>86400000?' | Älter als 24 Stunden':''):'Noch keine Kursdaten vorhanden.';
+}
+function storeSpot(x){spotCache=x;try{localStorage.setItem(spotKey,JSON.stringify(x));return true;}catch(e){return false;}}
 function saveSpot(){
- const n=Number($('spotInput').value);
- if(!positive(n))return alert('Bitte einen gültigen Spotpreis eingeben.');
- data.spot=n;
- data.spotDate=new Date().toISOString();
- persist();render();
+ const n=Number($('spotInput').value);if(!positive(n))return alert('Bitte einen gültigen Spotpreis eingeben.');
+ const ok=storeSpot({value:n,date:new Date().toISOString(),source:'manual'});renderSpot();$('spotStatus').textContent=ok?'Manueller Spotpreis gespeichert.':'Nur für diese Sitzung verfügbar.';
+}
+async function refreshSpot(){
+ const b=$('refreshSpot');if(b.disabled)return;b.disabled=true;$('spotStatus').textContent='Goldpreis wird abgerufen …';
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);
+ try{
+ const r=await fetch('https://api.edelmetalle.de/public.json',{signal:controller.signal,cache:'no-store',credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);
+ const x=await r.json();if(!positive(x.gold_eur)||!Number.isSafeInteger(x.timestamp)||x.timestamp<=0||x.timestamp*1000>Date.now()+60000)throw Error('Ungültige Kursdaten');
+ const date=new Date(x.timestamp*1000).toISOString();if(spotCache?.source==='api'&&Date.parse(date)<Date.parse(spotCache.date))throw Error('Älterer Quellenzeitstempel');
+ const ok=storeSpot({value:x.gold_eur,date,source:'api'});renderSpot();$('spotStatus').textContent=ok?'Kurs abgerufen; Quellenzeitstempel beachten.':'Kurs abgerufen, lokale Speicherung fehlgeschlagen.';
+ }catch(e){$('spotStatus').textContent='Automatischer Abruf fehlgeschlagen. Letzter verfügbarer Wert bleibt erhalten; manuelle Eingabe möglich.';}
+ finally{clearTimeout(timer);b.disabled=false;}
+}
+function drawSpotHistory(){
+ const m=Number($('spotPeriod').value);$('spotChart').textContent='';
+ $('spotHistoryInfo').textContent='Ausgewählter Zeitraum: '+(m>=12?m/12+' Jahr(e)':m+' Monat(e)')+'. Historische Rohdaten noch nicht freigegeben; keine berechnete Wertentwicklung.';
 }
 
 function savePrices(){
@@ -392,6 +424,10 @@ function exportCSV(){
 
 
 render();
+drawSpotHistory();
+refreshSpot();
 </script>
 </body>
 </html>
+
+```
