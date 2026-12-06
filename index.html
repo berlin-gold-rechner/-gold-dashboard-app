@@ -30,18 +30,19 @@ a{color:#806020}
 svg{width:100%;height:auto}
 #status{color:#805f20;min-height:24px}
 .scroll{overflow-x:auto}
-</style>
+ .warn{color:#925318;font-weight:600}.chartReadout{min-height:1.5em}.lot{border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0}.lot .grid{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))} .chartTouch{touch-action:pan-y} @media(max-width:480px){main{padding:9px}section{padding:12px}.metric strong{font-size:20px}button{min-height:44px}nav{gap:9px}th,td{font-size:14px}.grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}} </style>
 </head>
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.9 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.10 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
 <a href="#spotHistory">Spotpreishistorie</a>
 <a href="#dealer">Händlerpreise</a>
 <a href="#history">Historie</a>
 <a href="#exchange">Goldtausch</a>
+<a href="#analysis">Handelsspannen</a>
 <a href="#profit">Gewinn</a>
 <a href="#backup">Daten</a>
 </nav>
@@ -63,12 +64,12 @@ svg{width:100%;height:auto}
 
 <section id="spotHistory">
 <h2>Spotpreishistorie</h2><p class="muted">Goldpreis in EUR je Feinunze – unabhängig von Händlerpreisen.</p>
-<label for="spotPeriod">Zeitraum</label><select id="spotPeriod" onchange="drawSpotHistory()"><option value="1">1 Monat</option><option value="3">3 Monate</option><option value="6">6 Monate</option><option value="12" selected>1 Jahr</option><option value="36">3 Jahre</option><option value="60">5 Jahre</option><option value="120">10 Jahre</option><option value="240">20 Jahre</option><option value="360">30 Jahre</option><option value="600">50 Jahre</option><option value="0">Gesamte Historie</option></select>
+<label for="spotPeriod">Zeitraum</label><select id="spotPeriod" onchange="drawSpotHistory()"><option value="1">1 Monat</option><option value="3">3 Monate</option><option value="6">6 Monate</option><option value="12" selected>1 Jahr</option><option value="36">3 Jahre</option><option value="60">5 Jahre</option><option value="120">10 Jahre</option><option value="240">20 Jahre</option><option value="360">30 Jahre</option><option value="600">50 Jahre</option><option value="0">Gesamte Historie</option><option value="custom">Individuell</option></select><div class="grid" id="spotChartDates" hidden style="display:none"><div><label>Von</label><input type="date" id="spotChartFrom" onchange="redrawCharts()"></div><div><label>Bis</label><input type="date" id="spotChartTo" onchange="redrawCharts()"></div></div><label>Skala</label><select id="spotChartScale" onchange="redrawCharts()"><option value="linear">Linear</option><option value="log">Logarithmisch</option></select>
 <button onclick="$('spotHistoryFile').click()">Spotpreishistorie importieren</button>
 <input id="spotHistoryFile" type="file" accept=".csv,text/csv" hidden onchange="importSpotHistory()">
 <p class="muted" id="spotImportStatus" role="status"></p>
-<div id="spotChart"></div><p class="muted" id="spotHistoryInfo"></p>
-<small>Quellen: Deutsche Bundesbank / Frankfurter Wertpapierbörse (bis 1998, DM-Kilogrammnotierungen in EUR je Feinunze umgerechnet); Crystal Ball Markets (ab 1999). Unterschiedliche Kursfeststellungsmethoden; keine künstlich ergänzten Tageskurse. Zeitraum endet am letzten importierten Kurs. Spotpreishistorie separat lokal gespeichert; Original-CSV als Sicherung behalten.</small>
+<div id="spotChart" class="chartTouch"></div><p class="muted chartReadout" id="spotChartReadout" aria-live="polite"></p><p class="muted" id="spotHistoryInfo"></p>
+<small>Quellen: Deutsche Bundesbank / Frankfurter Wertpapierbörse (bis 1998, DM-Kilogrammnotierungen in EUR je Feinunze umgerechnet); Crystal Ball Markets (1999–05.12.2026); GOLD.DE (anschließende Abendkurse). Unterschiedliche Kursfeststellungsmethoden; keine künstlich ergänzten Tageskurse. Zeitraum endet am letzten importierten Kurs. Spotpreishistorie separat lokal gespeichert; Original-CSV als Sicherung behalten.</small>
 </section>
 <section id="dealer">
 <h2>Händlerpreise</h2>
@@ -98,11 +99,11 @@ svg{width:100%;height:auto}
 <option value="365">1 Jahr</option>
 <option value="730">2 Jahre</option>
 <option value="0" selected>Gesamter Zeitraum</option>
-</select>
+<option value="custom">Individuell</option></select><div class="grid" id="chartDates" hidden style="display:none"><div><label>Von</label><input type="date" id="chartFrom" onchange="redrawCharts()"></div><div><label>Bis</label><input type="date" id="chartTo" onchange="redrawCharts()"></div></div><label>Skala</label><select id="chartScale" onchange="redrawCharts()"><option value="linear">Linear</option><option value="log">Logarithmisch</option></select>
 <div class="grid"><div class="metric">Letzter historischer Ankauf (100 g)<strong id="latestHistory">–</strong><small id="latestDate"></small></div></div>
 <p><button onclick="$('csvFile').click()">Preishistorie aktualisieren</button></p>
 <p class="muted" id="importInfo">Noch kein Dateiimport in dieser Version.</p>
-<div id="chart"></div>
+<div id="chart" class="chartTouch"></div><p class="muted chartReadout" id="chartReadout" aria-live="polite"></p>
 <p id="historyInfo" class="muted"></p>
 </section>
 
@@ -119,19 +120,8 @@ svg{width:100%;height:auto}
 <div id="exchangeResult"></div>
 </section>
 
-<section id="profit">
-<h2>Gewinnrechner</h2>
-<label>Ursprünglicher Gesamtkaufpreis (EUR)</label>
-<input id="purchase" type="number" min="0" step="0.01">
-<label>Aktueller Gesamtverkaufserlös (EUR)</label>
-<input id="proceeds" type="number" min="0" step="0.01">
-<label>Optionaler Steuersatz auf den Gewinn (%)</label>
-<input id="tax" type="number" min="0" max="100" value="0">
-<button onclick="calculateProfit()">Gewinn berechnen</button>
-<div id="profitResult"></div>
-<p class="muted">Reine Simulation, keine automatische steuerliche Beurteilung.</p>
-</section>
-
+<section id="analysis"><h2>Händlerpreis-Analyse</h2><p class="muted">Kaufpreis je Gramm, Aufschlag zum Spotpreis, unmittelbarer Wiederverkaufsverlust und erforderlicher Anstieg des Ankaufspreises bis zur Gewinnschwelle. Keine Prognose.</p><p id="analysisStamp" class="muted"></p><div class="scroll"><table><thead><tr><th>Barren</th><th>Kauf €/g</th><th>Aufschlag</th><th>Verlust</th><th>Gewinnschwelle</th></tr></thead><tbody id="analysisRows"></tbody></table></div></section>
+<section id="profit"><h2>Gewinnrechner</h2><p>Mehrere Käufe getrennt erfassen. Der aktuelle Erlös basiert auf den gespeicherten Ankaufspreisen.</p><div id="lots"></div><button onclick="addLot()">Weiteren Kauf hinzufügen</button><label>Optionaler Steuersatz auf den Gesamtgewinn (%)</label><input id="tax" type="number" min="0" max="100" value="0"><button onclick="calculateLots()">Gewinn berechnen</button><div id="profitResult" role="status"></div><p class="muted">Historische Spotpreise sind Schätzgrundlagen, keine tatsächlichen Kaufpreise. Steuer nur als vereinfachte Simulation, keine Prüfung der Haltedauer.</p><details><summary>Alternativ: freie Gesamtsummen</summary><label>Ursprünglicher Gesamtkaufpreis (EUR)</label><input id="purchase" type="number" min="0" step="0.01"><label>Aktueller Gesamtverkaufserlös (EUR)</label><input id="proceeds" type="number" min="0" step="0.01"><button onclick="calculateProfit()">Freie Summen berechnen</button><div id="manualProfitResult"></div></details></section>
 <section id="backup">
 <h2>Datensicherung</h2>
 <p>Die Daten bleiben im lokalen Browserspeicher dieses Geräts. Wähle die vom Kurzbefehl aktualisierte CSV-Datei aus dem Ordner Gold-Dashboard aus. Safari kann sie nicht selbstständig öffnen. Lokale Änderungen werden nicht an GitHub übertragen.</p>
@@ -188,7 +178,7 @@ function render(){
  $('a'+i).value=data.prices[s]?.a??'';
  $('v'+i).value=data.prices[s]?.v??'';
  });
- drawHistory();
+ drawHistory();renderAnalysis();
 }
 
 const spotKey='gold-dashboard-spot-v06';
@@ -200,6 +190,7 @@ function renderSpot(){
  $('gram').textContent=x?eur(x.value/31.1034768):'–';
  $('spotInput').value=x?.value??'';
  $('spotDate').textContent=x?(x.source==='api'?'GOLD.DE | Quellenzeitstempel: ':'Manuelle Eingabe: ')+(x.date?formatStamp(x.date):'unbekannt')+(x.date&&Date.now()-Date.parse(x.date)>86400000?' | Älter als 24 Stunden':'')+(x.source==='api'&&x.captured?' | Abgerufen: '+formatStamp(x.captured):''):'Noch keine Kursdaten vorhanden.';
+ renderAnalysis();
 }
 function storeSpot(x){spotCache=x;try{localStorage.setItem(spotKey,JSON.stringify(x));return true;}catch(e){return false;}}
 function saveSpot(){
@@ -251,18 +242,7 @@ function timeAxis(start,end,width){
  return ticks.map(t=>{const x=85+490*(t-start)/(end-start||1);return `<line x1="${x}" y1="20" x2="${x}" y2="160" stroke="#e7e3da" stroke-dasharray="3 4"/><text x="${x}" y="185" text-anchor="${x<110?'start':x>550?'end':'middle'}" font-size="${mobile?16:13}">${format(t)}</text>`;}).join('');
 }
 
-function drawSpotHistory(){
- const m=Number($('spotPeriod').value),chart=$('spotChart');chart.textContent='';
- if(!spotHistory.length){$('spotHistoryInfo').textContent='Noch keine Spotpreishistorie importiert.';return;}
- const end=spotHistory.at(-1)[0], cutoff=new Date(end+'T00:00:00Z');const day=cutoff.getUTCDate();cutoff.setUTCDate(1);cutoff.setUTCMonth(cutoff.getUTCMonth()-m);cutoff.setUTCDate(Math.min(day,new Date(Date.UTC(cutoff.getUTCFullYear(),cutoff.getUTCMonth()+1,0)).getUTCDate()));
- const points=spotHistory.filter(p=>!m||p[0]>=cutoff.toISOString().slice(0,10));const vals=points.map(p=>p[1]);const lo=Math.min(...vals),hi=Math.max(...vals),min=lo===hi?lo*.99:lo,max=lo===hi?hi*1.01:hi;
- const start=Date.parse(points[0][0]),duration=Date.parse(end)-start||1;const xy=p=>[85+490*(Date.parse(p[0])-start)/duration,20+140*(max-p[1])/(max-min)];
- const ticks=Array.from({length:5},(_,i)=>`<line x1="85" y1="${20+35*i}" x2="575" y2="${20+35*i}" stroke="#ddd"/><text x="78" y="${24+35*i}" text-anchor="end" font-size="13">${Math.round(max-(max-min)*i/4).toLocaleString('de-DE')}</text>`).join('');
- const segments=[];for(const p of points){const last=segments.at(-1);if(!last||last[0][2]!==p[2])segments.push([p]);else last.push(p);}
- chart.innerHTML=`<svg viewBox="0 0 600 205" role="img" aria-label="Historische Spotpreise in Euro je Feinunze"><text x="5" y="12" font-size="12">EUR / oz</text>${ticks}${timeAxis(start,Date.parse(end),chart.clientWidth)}${segments.map(seg=>`<polyline points="${seg.map(p=>xy(p).join(',')).join(' ')}" fill="none" stroke="${seg[0][2].startsWith('Bundesbank')?'#98752d':'#806020'}" stroke-width="2"/>${seg.length===1?`<circle cx="${xy(seg[0])[0]}" cy="${xy(seg[0])[1]}" r="3" fill="#98752d"/>`:''}`).join('')}</svg>`;
- $('spotHistoryInfo').textContent=points.length.toLocaleString('de-DE')+' Kurse | Tief: '+eur(lo)+' | Hoch: '+eur(hi)+' | Veränderung: '+((vals.at(-1)/vals[0]-1)*100).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' % | Letzter historischer Kurs: '+eur(vals.at(-1))+' ('+end+')';
-}
-
+function drawSpotHistory(){drawSeries('spotChart','spotPeriod',spotHistory,'spotHistoryInfo','EUR / oz',true);}
 function savePrices(){
  const d=$('priceDate').value;
  if(!validDate(d)||d>today())return alert('Bitte ein gültiges Kursblattdatum eingeben.');
@@ -330,31 +310,11 @@ function logCorrection(date,old,value,source){
  (data.corrections??=[]).push({date,old,value,source,recordedAt:new Date().toISOString()});
 }
 function drawHistory(){
- const latest=Object.entries(data.history).filter(([d,v])=>validDate(d)&&positive(v)).sort((a,b)=>a[0].localeCompare(b[0])).at(-1);
- $('latestHistory').textContent=latest?eur(latest[1]):'–';
- $('latestDate').textContent=latest?latest[0]:'';
- $('importInfo').textContent=data.lastImport?'Letzter Dateiimport: '+new Date(data.lastImport).toLocaleString('de-DE'):'Noch kein Dateiimport in dieser Version.';
- const days=Number($('period').value);
- const cutoff=Date.now()-days*86400000;
- const points=Object.entries(data.history).filter(([d,v])=>validDate(d)&&positive(v)&&(!days||Date.parse(d)>=cutoff)).sort((a,b)=>a[0].localeCompare(b[0]));
- if(!points.length){
- $('chart').textContent='Noch keine historischen Preise in diesem Zeitraum.';
- $('historyInfo').textContent='';
- return;
- }
- const values=points.map(p=>p[1]);
- const low=Math.min(...values),high=Math.max(...values);
- const floor=low===high?low*0.99:low, ceil=low===high?high*1.01:high;
- const range=ceil-floor;
- const start=Date.parse(points[0][0]);
- const duration=Date.parse(points.at(-1)[0])-start||1;
- const coords=points.map(([d,v])=>[85+490*(Date.parse(d)-start)/duration,20+140*(ceil-v)/range]);
- const ticks=Array.from({length:5},(_,i)=>{const y=20+35*i;return `<line x1="85" y1="${y}" x2="575" y2="${y}" stroke="#ddd"/><text x="78" y="${y+4}" text-anchor="end" font-size="13">${Math.round(ceil-range*i/4).toLocaleString('de-DE')}</text>`}).join('');
- $('chart').innerHTML=`<svg viewBox="0 0 600 205" role="img" aria-label="Historische Goldpreisentwicklung in Euro pro 100 Gramm"><text x="5" y="12" font-size="12">EUR / 100 g</text>${ticks}${timeAxis(start,Date.parse(points.at(-1)[0]),$('chart').clientWidth)}<polyline points="${coords.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#98752d" stroke-width="3"/>${coords.length===1?`<circle cx="${coords[0][0]}" cy="${coords[0][1]}" r="3" fill="#98752d"/>`:''}</svg>`;
- const change=(values.at(-1)/values[0]-1)*100;
- $('historyInfo').textContent=points[0][0]+' bis '+points.at(-1)[0]+' | '+points.length+' Kurse | Tief: '+eur(low)+' | Hoch: '+eur(high)+' | Veränderung: '+change.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' %';
+ const points=Object.entries(data.history).filter(([d,v])=>validDate(d)&&positive(v)).sort((a,b)=>a[0].localeCompare(b[0]));const latest=points.at(-1);
+ $('latestHistory').textContent=latest?eur(latest[1]):'–';$('latestDate').textContent=latest?dateDE(latest[0]):'';
+ $('importInfo').textContent=data.lastImport?'Letzter Dateiimport: '+formatStamp(data.lastImport):'Noch kein Dateiimport in dieser Version.';
+ drawSeries('chart','period',points,'historyInfo','EUR / 100 g',false);
 }
-
 function calculateExchange(){
  let income=0,cost=0,sold=0,bought=0;
  $('exchangeResult').textContent='';
@@ -368,7 +328,7 @@ function calculateExchange(){
  if(b)cost+=b*p.v;
  sold+=s*weights[i];bought+=b*weights[i];
  }
- $('exchangeResult').innerHTML=`<p>Verkaufserlös: ${eur(income)}</p><p>Neukauf: ${eur(cost)}</p><p>Verkaufte Goldmenge: ${sold.toFixed(2)} g</p><p>Gekaufte Goldmenge: ${bought.toFixed(2)} g</p><p class="result">${cost>income?'Zuzahlung':'Überschuss'}: ${eur(Math.abs(cost-income))}</p>`;
+ $('exchangeResult').innerHTML=`<p>Verkaufserlös: ${eur(income)}</p><p>Neukauf: ${eur(cost)}</p><p>Verkaufte Goldmenge: ${num(sold)} g</p><p>Gekaufte Goldmenge: ${num(bought)} g</p><p class="result">${cost>income?'Zuzahlung':'Überschuss'}: ${eur(Math.abs(cost-income))}</p>`;
 }
 
 function calculateProfit(){
@@ -378,7 +338,7 @@ function calculateProfit(){
  if(!positive(p)||$('proceeds').value===''||!Number.isFinite(v)||v<0||!Number.isFinite(t)||t<0||t>100)return alert('Bitte gültige Werte eingeben.');
  const gain=v-p;
  const tax=Math.max(0,gain)*t/100;
- $('profitResult').innerHTML=`<p>Gewinn / Verlust: ${eur(gain)}</p><p>Rendite: ${(gain/p*100).toFixed(2)} %</p><p>Simulierte Steuer: ${eur(tax)}</p><p class="result">Ergebnis nach Steuer: ${eur(gain-tax)}</p>`;
+ $('manualProfitResult').innerHTML=`<p>Gewinn / Verlust: ${eur(gain)}</p><p>Rendite: ${num(gain/p*100)} %</p><p>Simulierte Steuer: ${eur(tax)}</p><p class="result">Ergebnis nach Steuer: ${eur(gain-tax)}</p>`;
 }
 
 function download(content,name,type){
@@ -390,14 +350,17 @@ function download(content,name,type){
 }
 
 function exportData(){
- download(JSON.stringify(data,null,2),'gold-backup-'+today()+'.json','application/json');
+ download(JSON.stringify({version:10,dealer:data,spotCache,spotHistoryCSV:localStorage.getItem(spotHistoryKey)},null,2),'gold-backup-'+today()+'.json','application/json');
 }
 
 async function importData(){
  const f=$('backupFile').files[0];
  if(!f)return alert('Bitte eine Datei auswählen.');
  try{
- const x=JSON.parse(await f.text());
+ const envelope=JSON.parse(await f.text());const full=envelope?.version===10;const x=full?envelope.dealer:envelope;
+ const raw=full?envelope.spotHistoryCSV:null;const nextHistory=full?(raw===null?[]:parseSpotHistory(raw)):spotHistory;
+ const cache=full?envelope.spotCache:spotCache;
+ if(full&&cache!==null&&(!positive(cache?.value)||!Number.isFinite(Date.parse(cache.date))||!['manual','api'].includes(cache.source)))throw Error('Ungültiger Spotpreis');
  if(!x||!x.prices||!x.history||typeof x.prices!=='object'||typeof x.history!=='object')throw Error();
  const clean={spot:positive(x.spot)?x.spot:null,spotDate:typeof x.spotDate==='string'&&!isNaN(Date.parse(x.spotDate))?x.spotDate:null,priceDate:validDate(x.priceDate)?x.priceDate:null,prices:{},history:{}};
  for(const s of sizes){
@@ -416,7 +379,10 @@ async function importData(){
  for(const [d,old] of Object.entries(data.history)){
  if(clean.history[d]!==old){clean.corrections.push({date:d,old,value:clean.history[d]??null,source:'Sicherungswiederherstellung',recordedAt:new Date().toISOString()});}
  }
- data=clean;persist();render();
+ const keys=[key,spotKey,spotHistoryKey],old=keys.map(k=>localStorage.getItem(k));
+ try{localStorage.setItem(key,JSON.stringify(clean));if(full){if(cache===null)localStorage.removeItem(spotKey);else localStorage.setItem(spotKey,JSON.stringify(cache));if(raw===null)localStorage.removeItem(spotHistoryKey);else localStorage.setItem(spotHistoryKey,raw);}}
+ catch(e){keys.forEach((k,i)=>{try{if(old[i]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[i]);}catch{}});throw e;}
+ data=clean;spotCache=cache;spotHistory=nextHistory;render();drawSpotHistory();message('Sicherung wiederhergestellt.');
  }catch(e){alert('Ungültige Sicherungsdatei. Keine Daten übernommen.')}
 }
 
@@ -465,6 +431,32 @@ function exportCSV(){
 }
 
 
+const num=n=>Number(n).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct=n=>Number.isFinite(n)?num(n)+' %':'–';
+const dateDE=d=>d.split('-').reverse().join('.');
+function redrawCharts(){drawHistory();drawSpotHistory();}
+function drawSeries(id,period,all,info,unit,monthly){
+ const chart=$(id),choice=$(period).value,custom=choice==='custom';$(id+'Dates').style.display=custom?'grid':'none';chart.textContent='';$(id+'Readout').textContent='';
+ if(!all.length){$(info).textContent='Keine historischen Kurse vorhanden.';return;}
+ const last=all.at(-1)[0];let from=all[0][0],to=last;
+ if(custom){from=$(id+'From').value||from;to=$(id+'To').value||to;if(!validDate(from)||!validDate(to)||from>to){$(info).textContent='Ungültiger Zeitraum.';return;}}
+ else if(Number(choice)){const d=new Date(last+'T00:00:00Z');if(monthly){const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-Number(choice));d.setUTCDate(Math.min(day,new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate()));}else d.setUTCDate(d.getUTCDate()-Number(choice));from=d.toISOString().slice(0,10);}
+ const points=all.filter(p=>p[0]>=from&&p[0]<=to);if(!points.length){$(info).textContent='Keine Kurse im ausgewählten Zeitraum.';return;}
+ const vals=points.map(p=>p[1]),lo=Math.min(...vals),hi=Math.max(...vals),log=$(id+'Scale').value==='log',transform=log?Math.log:x=>x,inverse=log?Math.exp:x=>x;
+ const min=transform(lo===hi?lo*.99:lo),max=transform(lo===hi?hi*1.01:hi),start=Date.parse(points[0][0]),end=Date.parse(points.at(-1)[0]),span=end-start;
+ const xy=p=>[85+490*(Date.parse(p[0])-start)/(span||1),20+140*(max-transform(p[1]))/(max-min)];
+ const ticks=Array.from({length:5},(_,i)=>`<line x1="85" y1="${20+35*i}" x2="575" y2="${20+35*i}" stroke="#ddd"/><text x="78" y="${24+35*i}" text-anchor="end" font-size="13">${Math.round(inverse(max-(max-min)*i/4)).toLocaleString('de-DE')}</text>`).join('');
+ const segments=[];for(const p of points){const seg=segments.at(-1);if(!seg||seg[0][2]!==p[2])segments.push([p]);else seg.push(p);}
+ chart.innerHTML=`<svg viewBox="0 0 600 205" role="img" aria-label="Historische Kursgrafik"><text x="5" y="12" font-size="12">${unit}${log?' (log)':''}</text>${ticks}${timeAxis(start,end,chart.clientWidth)}${segments.map(seg=>seg.length===1?`<circle cx="${xy(seg[0])[0]}" cy="${xy(seg[0])[1]}" r="3" fill="#98752d"/>`:`<polyline points="${seg.map(p=>xy(p).join(',')).join(' ')}" fill="none" stroke="#98752d" stroke-width="2"/>`).join('')}<line id="${id}Cursor" x1="85" x2="85" y1="20" y2="160" stroke="#806020" visibility="hidden"/><rect x="85" y="20" width="490" height="140" fill="transparent"/></svg>`;
+ const svg=chart.querySelector('svg');const show=e=>{const r=svg.getBoundingClientRect();const x=(e.clientX-r.left)*600/r.width;if(x<85||x>575)return;const target=start+(x-85)/490*span;let l=0,h=points.length-1;while(l<h){const m=(l+h)>>1;if(Date.parse(points[m][0])<target)l=m+1;else h=m;}if(l&&Math.abs(Date.parse(points[l-1][0])-target)<Math.abs(Date.parse(points[l][0])-target))l--;const p=points[l],cx=xy(p)[0],line=$(id+'Cursor');line.setAttribute('x1',cx);line.setAttribute('x2',cx);line.setAttribute('visibility','visible');$(id+'Readout').textContent=dateDE(p[0])+' | '+eur(p[1])+(p[2]?' | '+p[2]:'');};svg.addEventListener('pointermove',show);svg.addEventListener('pointerdown',show);
+ const ratio=vals.at(-1)/vals[0],years=span/86400000/365.2425;$(info).textContent=dateDE(points[0][0])+' – '+dateDE(points.at(-1)[0])+' | '+points.length.toLocaleString('de-DE')+' Kurse | Tief: '+eur(lo)+' | Hoch: '+eur(hi)+' | Veränderung: '+pct((ratio-1)*100)+(years>=1?' | Rendite p.a.: '+pct((Math.pow(ratio,1/years)-1)*100):' | Rendite p.a.: erst ab 1 Jahr');
+}
+function renderAnalysis(){const x=spotCache||(positive(data.spot)?{value:data.spot,date:data.spotDate}:null),g=x?x.value/31.1034768:null;const stale=!x?.date||Date.now()-Date.parse(x.date)>86400000||data.priceDate!==today();$('analysisStamp').className=stale?'warn':'muted';$('analysisStamp').textContent='Händler: '+(data.priceDate||'fehlt')+' | Spot: '+(x?.date?formatStamp(x.date):'fehlt')+(stale?' | Kursstände prüfen (nicht aktuell).':'')+' | Unterschiedliche Kurszeitpunkte möglich.';$('analysisRows').innerHTML=sizes.map((s,i)=>{const p=data.prices[s]||{},a=p.a,v=p.v;return `<tr><td>${s}</td><td>${positive(v)?eur(v/weights[i]):'–'}</td><td>${positive(v)&&positive(g)?pct((v/weights[i]/g-1)*100):'–'}</td><td>${positive(a)&&positive(v)?pct((1-a/v)*100):'–'}</td><td>${positive(a)&&positive(v)?pct((v/a-1)*100):'–'}</td></tr>`;}).join('');}
+function addLot(){const el=document.createElement('div');el.className='lot';el.innerHTML=`<div class="grid"><div><label>Barrengröße</label><select class="size">${sizes.map((s,i)=>`<option value="${i}" ${i===6?'selected':''}>${s}</option>`).join('')}</select></div><div><label>Stückzahl</label><input class="qty" type="number" min="1" step="1" value="1"></div></div><label>Kaufpreisbasis</label><select class="basis"><option value="actual">Tatsächlicher Gesamtkaufpreis</option><option value="history">Historischer Spotpreis</option><option value="gram">Manueller Preis je Gramm</option></select><div class="actual"><label>Gesamtkaufpreis dieser Position (€)</label><input class="cost" type="number" min="0" step="0.01"></div><div class="historical" hidden><label>Kaufdatum</label><input class="date" type="date"><label>Geschätzter Händleraufschlag (%)</label><input class="premium" type="number" min="0" step="0.1" value="0"></div><div class="manualGram" hidden><label>Kaufpreis je Gramm (€)</label><input class="gramCost" type="number" min="0" step="0.01"></div><button class="secondary" type="button">Position entfernen</button>`;const q=c=>el.querySelector(c);q('.basis').onchange=()=>{q('.actual').hidden=q('.basis').value!=='actual';q('.historical').hidden=q('.basis').value!=='history';q('.manualGram').hidden=q('.basis').value!=='gram';$('profitResult').textContent='';};q('button').onclick=()=>{el.remove();$('profitResult').textContent='';};el.addEventListener('input',()=>{$('profitResult').textContent='';});$('lots').append(el);}
+function historicalAt(d){if(!validDate(d)||d>today()||!spotHistory.length||d<spotHistory[0][0]||d>spotHistory.at(-1)[0])return null;let l=0,h=spotHistory.length;while(l<h){const m=(l+h)>>1;if(spotHistory[m][0]<=d)l=m+1;else h=m;}return spotHistory[l-1]||null;}
+function calculateLots(){const out=$('profitResult');out.textContent='';try{let cost=0,proceeds=0,grams=0;const details=[];const lots=[...$('lots').querySelectorAll('.lot')];if(!lots.length)throw Error('Bitte mindestens einen Kauf erfassen.');for(const [j,el] of lots.entries()){const q=c=>el.querySelector(c).value,i=Number(q('.size')),n=Number(q('.qty')),p=data.prices[sizes[i]]?.a;if(!Number.isSafeInteger(n)||n<=0||!positive(p))throw Error('Position '+(j+1)+': Menge oder Ankaufspreis fehlt.');const weight=n*weights[i];let c,description;switch(q('.basis')){case 'actual':c=Number(q('.cost'));description='Tatsächlicher Kaufpreis';break;case 'gram':c=Number(q('.gramCost'))*weight;description='Manueller Grammpreis';break;default:{const d=q('.date'),h=historicalAt(d),premium=Number(q('.premium'));if(!h||!Number.isFinite(premium)||premium<0)throw Error('Position '+(j+1)+': Kein geeigneter historischer Kurs oder ungültiger Aufschlag. Bitte manuellen Preis verwenden.');c=h[1]/31.1034768*weight*(1+premium/100);description='Schätzung: '+dateDE(h[0])+' | '+eur(h[1])+'/oz | Aufschlag '+pct(premium);break;}}if(!positive(c)||!Number.isFinite(n*p))throw Error('Ungültiger Kaufpreis in Position '+(j+1));cost+=c;proceeds+=n*p;grams+=weight;details.push(`${n} × ${sizes[i]}: ${description} | Kauf ${eur(c)} | Verkauf ${eur(n*p)}`);}const t=Number($('tax').value);if(!Number.isFinite(t)||t<0||t>100||!Number.isFinite(cost+proceeds))throw Error('Ungültige Gesamtsumme oder Steuer.');const gain=proceeds-cost,tax=Math.max(0,gain)*t/100;for(const line of [...details,'Kursblatt: '+(data.priceDate||'unbekannt')+(data.priceDate!==today()?' (nicht von heute)':''),'Goldmenge: '+num(grams)+' g','Kaufpreis: '+eur(cost),'Verkaufserlös: '+eur(proceeds),'Gewinn / Verlust: '+eur(gain)+' ('+pct(gain/cost*100)+')','Simulierte Steuer: '+eur(tax),'Ergebnis nach Steuer: '+eur(gain-tax)]){const p=document.createElement('p');p.textContent=line;out.append(p);}out.lastChild.className='result';}catch(e){out.textContent=e.message;}}
+
+addLot();
 render();
 drawSpotHistory();
 refreshSpot();
