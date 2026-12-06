@@ -35,7 +35,7 @@ svg{width:100%;height:auto}
 <body>
 <main>
 <h1>Gold-Dashboard</h1>
-<small>Version 0.10 | Persönliche Goldpreisübersicht</small>
+<small>Version 0.11 | Persönliche Goldpreisübersicht</small>
 <nav>
 <a href="#spot">Goldpreis</a>
 <a href="#spotHistory">Spotpreishistorie</a>
@@ -46,6 +46,7 @@ svg{width:100%;height:auto}
 <a href="#profit">Gewinn</a>
 <a href="#backup">Daten</a>
 </nav>
+<section><h2>Kursdaten aktualisieren</h2><button onclick="$('allFiles').click()">Alle Kursdaten aktualisieren</button><input id="allFiles" type="file" accept=".csv,text/csv" multiple hidden onchange="importAll()"><p class="muted">Bis zu drei CSV-Dateien gemeinsam auswählen. Bestehende Daten bleiben bei fehlenden Dateien erhalten.</p><div id="allStatus" role="status" style="white-space:pre-line"></div></section>
 
 <section id="spot">
 <h2>Goldpreis</h2>
@@ -461,6 +462,31 @@ render();
 drawSpotHistory();
 refreshSpot();
 let axisResizeTimer;window.addEventListener('resize',()=>{clearTimeout(axisResizeTimer);axisResizeTimer=setTimeout(()=>{drawHistory();drawSpotHistory();},150);});
+
+async function importAll(){
+ const input=$('allFiles'), status=$('allStatus'), files=Array.from(input.files);if(!files.length)return;
+ const reports=[],seen=new Set();input.disabled=true;
+ try{for(const f of files){try{
+ const raw=await f.text(), header=raw.replace(/^\uFEFF/,'').split(/\r?\n/)[0].trim();
+ const type=({'Datum;Stueckelung;Artikelnummer;Ankauf_EUR;Verkauf_EUR;Kursblattzeit;Erfasst_am':'current','Datum;Ankaufspreis_EUR_je_Gramm':'dealer','Datum;Spotpreis_EUR_je_Feinunze;Quelle':'spot'})[header];
+ if(!type)throw Error('Unbekanntes CSV-Format');if(seen.has(type))throw Error('Dateityp bereits verarbeitet');
+ if(type==='current'){
+ const x=parseCurrent(raw);if((data.priceDate&&x.date<data.priceDate)||(data.dealerStamp&&Date.parse(x.stamp)<Date.parse(data.dealerStamp)))throw Error('Älteres Kursblatt');
+ if(data.priceDate===x.date&&sizes.some(s=>data.prices[s]?.a!==x.prices[s].a||data.prices[s]?.v!==x.prices[s].v)&&(!data.dealerStamp||Date.parse(x.stamp)===Date.parse(data.dealerStamp))&&!confirm('Abweichende Preise für dasselbe Kursblatt übernehmen?'))throw Error('Änderung abgelehnt');
+ const next={...data,prices:x.prices,priceDate:x.date,dealerStamp:x.stamp,dealerCaptured:x.captured};localStorage.setItem(key,JSON.stringify(next));data=next;$('exchangeResult').textContent='';reports.push('Händlerpreise: 10 Größen, '+x.date);
+ }else if(type==='dealer'){
+ const imported=parseCSV(raw),next=JSON.parse(JSON.stringify(data));let added=0,corrected=0,skipped=0;
+ for(const [d,n] of Object.entries(imported)){const old=next.history[d];if(old===undefined){next.history[d]=n;added++;}else if(old!==n){if(confirm('Abweichender Tagespreis '+d+': '+eur(old)+' → '+eur(n)+'. Korrektur übernehmen?')){(next.corrections??=[]).push({date:d,old,value:n,source:'CSV',recordedAt:new Date().toISOString()});next.history[d]=n;corrected++;}else skipped++;}}
+ next.lastImport=new Date().toISOString();localStorage.setItem(key,JSON.stringify(next));data=next;reports.push('Händlerhistorie: '+added+' neu, '+corrected+' korrigiert, '+skipped+' abgelehnt');
+ }else{
+ const next=parseSpotHistory(raw),map=new Map(next.map(p=>[p[0],p]));const changed=spotHistory.filter(p=>!map.has(p[0])||map.get(p[0])[1]!==p[1]||map.get(p[0])[2]!==p[2]).length;
+ if(changed&&!confirm(changed+' bestehende Spotkurse würden geändert oder entfernt. Fortfahren?'))throw Error('Änderung abgelehnt');
+ localStorage.setItem(spotHistoryKey,raw);spotHistory=next;$('spotImportStatus').textContent=next.length.toLocaleString('de-DE')+' Spotkurse lokal gespeichert.';reports.push('Spotpreishistorie: '+next.length.toLocaleString('de-DE')+' Kurse');
+ }seen.add(type);
+ }catch(e){reports.push(f.name+': nicht übernommen – '+e.message);}}
+ render();drawSpotHistory();
+ }catch(e){reports.push('Anzeige konnte nicht aktualisiert werden: '+e.message);}finally{status.textContent=reports.join('\n');input.value='';input.disabled=false;}
+}
 </script>
 </body>
 </html>
